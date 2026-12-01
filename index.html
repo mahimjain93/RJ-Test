@@ -28,7 +28,7 @@
     .field { margin-bottom: 16px; }
     label { display: block; font-weight: 600; font-size: 0.9rem; margin-bottom: 6px; }
     .hint { font-weight: 400; color: #8c959f; font-size: 0.8rem; }
-    input {
+    input, select {
       width: 100%;
       padding: 10px 12px;
       font-size: 0.95rem;
@@ -36,7 +36,8 @@
       border-radius: 8px;
       font-family: inherit;
     }
-    input:focus { outline: 2px solid #3ecf8e; border-color: #3ecf8e; }
+    select { background: #fff; }
+    input:focus, select:focus { outline: 2px solid #3ecf8e; border-color: #3ecf8e; }
     input:disabled { background: #f6f8fa; color: #8c959f; }
     .row { display: flex; gap: 10px; }
     button {
@@ -82,6 +83,13 @@
       </div>
 
       <div class="field">
+        <label for="stateId">State</label>
+        <select id="stateId" required>
+          <option value="">Loading states…</option>
+        </select>
+      </div>
+
+      <div class="field">
         <label for="cityName">City Name</label>
         <input id="cityName" name="City Name" type="text" placeholder="e.g. Jaipur" required />
       </div>
@@ -117,6 +125,17 @@
     const form = $("cityForm"), saveBtn = $("saveBtn"), msg = $("msg"), list = $("list");
     let editingId = null;
     let cities = [];
+    let stateNames = {};
+
+    async function loadStates() {
+      const sel = $("stateId");
+      const { data, error } = await supabase.from("RJState").select("Stateid, \"State Name\"").order("State Name");
+      if (error) { sel.innerHTML = '<option value="">Could not load states</option>'; return; }
+      stateNames = Object.fromEntries(data.map((st) => [st.Stateid, st["State Name"]]));
+      sel.innerHTML = '<option value="">Select a state</option>' +
+        data.map((st) => `<option value="${st.Stateid}">${esc(st["State Name"])}</option>`).join("");
+      renderList();
+    }
 
     const showMsg = (text, kind) => { msg.textContent = text; msg.className = `msg ${kind}`; };
     const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -127,6 +146,7 @@
       $("created_at").value = city ? new Date(city.created_at).toLocaleString() : "";
       $("cityName").value = city ? city["City Name"] ?? "" : "";
       $("stdCode").value = city ? city["STD Code"] ?? "" : "";
+      $("stateId").value = city ? city.Stateid ?? "" : "";
       saveBtn.textContent = city ? "Update City" : "Save City";
       form.querySelector('button[type="reset"]').textContent = city ? "Cancel" : "Clear";
       $("sub").innerHTML = city
@@ -138,10 +158,10 @@
     function renderList() {
       if (!cities.length) { list.innerHTML = '<p class="empty">No cities yet.</p>'; return; }
       list.innerHTML = `<table>
-        <thead><tr><th>ID</th><th>City Name</th><th>STD Code</th><th></th></tr></thead>
+        <thead><tr><th>ID</th><th>City Name</th><th>State</th><th>STD Code</th><th></th></tr></thead>
         <tbody>${cities.map((c) => `
           <tr class="${c.Cityid === editingId ? "editing" : ""}">
-            <td>${esc(c.Cityid)}</td><td>${esc(c["City Name"])}</td><td>${esc(c["STD Code"])}</td>
+            <td>${esc(c.Cityid)}</td><td>${esc(c["City Name"])}</td><td>${esc(stateNames[c.Stateid] ?? "—")}</td><td>${esc(c["STD Code"])}</td>
             <td><button type="button" data-id="${c.Cityid}">Edit</button></td>
           </tr>`).join("")}</tbody></table>`;
     }
@@ -174,6 +194,7 @@
       const row = {
         "City Name": $("cityName").value.trim(),
         "STD Code": parseInt($("stdCode").value, 10),
+        "Stateid": parseInt($("stateId").value, 10),
       };
 
       const query = editingId
@@ -186,11 +207,12 @@
         showMsg(`Could not save: ${error.message}`, "err");
         return;
       }
-      showMsg(`${editingId ? "Updated" : "Saved"} "${data["City Name"]}" (ID ${data.Cityid}).`, "ok");
+      showMsg(`${editingId ? "Updated" : "Saved"} "${data["City Name"]}" in ${stateNames[data.Stateid]} (ID ${data.Cityid}).`, "ok");
       await loadCities();
       setMode(null);
     });
 
+    loadStates();
     loadCities();
   </script>
 </body>
