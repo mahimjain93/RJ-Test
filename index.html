@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RJ City</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: #f4f5f7;
+      color: #1f2328;
+    }
+    .card {
+      width: min(440px, 92vw);
+      background: #fff;
+      border: 1px solid #e3e5e8;
+      border-radius: 12px;
+      padding: 28px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
+    }
+    h1 { margin: 0 0 4px; font-size: 1.4rem; }
+    .sub { margin: 0 0 22px; color: #656d76; font-size: 0.9rem; }
+    .field { margin-bottom: 16px; }
+    label { display: block; font-weight: 600; font-size: 0.9rem; margin-bottom: 6px; }
+    .hint { font-weight: 400; color: #8c959f; font-size: 0.8rem; }
+    input {
+      width: 100%;
+      padding: 10px 12px;
+      font-size: 0.95rem;
+      border: 1px solid #d0d7de;
+      border-radius: 8px;
+      font-family: inherit;
+    }
+    input:focus { outline: 2px solid #3ecf8e; border-color: #3ecf8e; }
+    input:disabled { background: #f6f8fa; color: #8c959f; }
+    .row { display: flex; gap: 10px; }
+    button {
+      flex: 1;
+      padding: 11px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      border-radius: 8px;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    button[type="submit"] { background: #3ecf8e; border: 1px solid #34b27b; color: #fff; }
+    button[type="submit"]:disabled { opacity: 0.6; cursor: wait; }
+    button[type="reset"] { background: #fff; border: 1px solid #d0d7de; color: #1f2328; }
+    .msg { margin-top: 16px; padding: 10px 12px; border-radius: 8px; font-size: 0.9rem; display: none; }
+    .msg.ok { display: block; background: #e6f7ef; color: #1a7f4b; }
+    .msg.err { display: block; background: #fdecec; color: #b42318; }
+    .wrap { display: grid; gap: 20px; padding: 32px 0; }
+    h2 { margin: 0 0 12px; font-size: 1.1rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #eef0f2; }
+    th { color: #656d76; font-weight: 600; }
+    td button { padding: 5px 12px; font-size: 0.8rem; background: #fff; border: 1px solid #d0d7de; flex: none; }
+    tr.editing td { background: #f0fbf6; }
+    .empty { color: #8c959f; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+  <main class="card">
+    <h1>RJ City</h1>
+    <p class="sub" id="sub">Add a city to the <code>RJCity</code> table</p>
+
+    <form id="cityForm">
+      <div class="field">
+        <label for="Cityid">City ID <span class="hint">(auto-generated)</span></label>
+        <input id="Cityid" type="number" placeholder="Assigned on save" disabled />
+      </div>
+
+      <div class="field">
+        <label for="created_at">Created At <span class="hint">(auto-generated)</span></label>
+        <input id="created_at" type="text" placeholder="Set on save" disabled />
+      </div>
+
+      <div class="field">
+        <label for="cityName">City Name</label>
+        <input id="cityName" name="City Name" type="text" placeholder="e.g. Jaipur" required />
+      </div>
+
+      <div class="field">
+        <label for="stdCode">STD Code</label>
+        <input id="stdCode" name="STD Code" type="number" step="1" min="0" placeholder="e.g. 141" required />
+      </div>
+
+      <div class="row">
+        <button type="reset">Clear</button>
+        <button type="submit" id="saveBtn">Save City</button>
+      </div>
+    </form>
+
+    <div id="msg" class="msg" role="status"></div>
+  </main>
+
+  <section class="card">
+    <h2>Cities</h2>
+    <div id="list"><p class="empty">Loading…</p></div>
+  </section>
+  </div>
+
+  <script type="module">
+    import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+    const SUPABASE_URL = "https://vhqrholjltabrotehbht.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_rPpcnzGl_AkNpa_wp6oEaA_r69VvV8A";
+    const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    const $ = (id) => document.getElementById(id);
+    const form = $("cityForm"), saveBtn = $("saveBtn"), msg = $("msg"), list = $("list");
+    let editingId = null;
+    let cities = [];
+
+    const showMsg = (text, kind) => { msg.textContent = text; msg.className = `msg ${kind}`; };
+    const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+    function setMode(city) {
+      editingId = city ? city.Cityid : null;
+      $("Cityid").value = city ? city.Cityid : "";
+      $("created_at").value = city ? new Date(city.created_at).toLocaleString() : "";
+      $("cityName").value = city ? city["City Name"] ?? "" : "";
+      $("stdCode").value = city ? city["STD Code"] ?? "" : "";
+      saveBtn.textContent = city ? "Update City" : "Save City";
+      form.querySelector('button[type="reset"]').textContent = city ? "Cancel" : "Clear";
+      $("sub").innerHTML = city
+        ? `Editing city <strong>#${city.Cityid}</strong>`
+        : "Add a city to the <code>RJCity</code> table";
+      renderList();
+    }
+
+    function renderList() {
+      if (!cities.length) { list.innerHTML = '<p class="empty">No cities yet.</p>'; return; }
+      list.innerHTML = `<table>
+        <thead><tr><th>ID</th><th>City Name</th><th>STD Code</th><th></th></tr></thead>
+        <tbody>${cities.map((c) => `
+          <tr class="${c.Cityid === editingId ? "editing" : ""}">
+            <td>${esc(c.Cityid)}</td><td>${esc(c["City Name"])}</td><td>${esc(c["STD Code"])}</td>
+            <td><button type="button" data-id="${c.Cityid}">Edit</button></td>
+          </tr>`).join("")}</tbody></table>`;
+    }
+
+    async function loadCities() {
+      const { data, error } = await supabase.from("RJCity").select("*").order("Cityid");
+      if (error) { list.innerHTML = `<p class="empty">Could not load cities: ${esc(error.message)}</p>`; return; }
+      cities = data;
+      renderList();
+    }
+
+    list.addEventListener("click", (e) => {
+      const id = e.target.dataset?.id;
+      if (!id) return;
+      msg.className = "msg";
+      setMode(cities.find((c) => String(c.Cityid) === id));
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+
+    form.addEventListener("reset", (e) => {
+      e.preventDefault();
+      msg.className = "msg";
+      setMode(null);
+    });
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      saveBtn.disabled = true;
+
+      const row = {
+        "City Name": $("cityName").value.trim(),
+        "STD Code": parseInt($("stdCode").value, 10),
+      };
+
+      const query = editingId
+        ? supabase.from("RJCity").update(row).eq("Cityid", editingId)
+        : supabase.from("RJCity").insert(row);
+      const { data, error } = await query.select().single();
+      saveBtn.disabled = false;
+
+      if (error) {
+        showMsg(`Could not save: ${error.message}`, "err");
+        return;
+      }
+      showMsg(`${editingId ? "Updated" : "Saved"} "${data["City Name"]}" (ID ${data.Cityid}).`, "ok");
+      await loadCities();
+      setMode(null);
+    });
+
+    loadCities();
+  </script>
+</body>
+</html>
